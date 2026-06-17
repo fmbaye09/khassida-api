@@ -1,0 +1,103 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Khassida {
+  id               String   @id @default(uuid())
+  slug             String   @unique
+  titleArabic      String?
+  titleLatin       String
+  description      String?
+  category         String?
+  author           String?
+  source           String?
+  year             Int?
+  popularity       Int      @default(0)
+  featured         Boolean  @default(false)
+  hasTranslationFr Boolean  @default(false)
+  hasTranslationEn Boolean  @default(false)
+  hasTranslationIt Boolean  @default(false)
+  hasTranscription Boolean  @default(false)
+  totalVerses      Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  verses Verse[]
+  audios Audio[]
+
+  @@index([category])
+  @@index([popularity])
+}
+
+model Verse {
+  id                 String  @id @default(uuid())
+  khassidaId         String
+  verseNumber        Int
+  arabicText         String
+  transcriptionText  String?
+  translationFr      String?
+  translationEn      String?
+  translationIt      String?
+  notes              String?
+
+  khassida  Khassida    @relation(fields: [khassidaId], references: [id], onDelete: Cascade)
+  audioSync AudioSync[]
+
+  @@unique([khassidaId, verseNumber])
+  @@index([khassidaId])
+}
+
+model Reciter {
+  id      String  @id @default(uuid())
+  name    String
+  slug    String  @unique
+  image   String?
+  country String?
+  bio     String?
+
+  audios Audio[]
+
+  @@index([name])
+}
+
+model Audio {
+  id         String   @id @default(uuid())
+  khassidaId String
+  reciterId  String
+  audioUrl   String
+  duration   Float?
+  bitrate    Int?
+  format     String   @default("mp3")
+  source     String?
+  version    Int      @default(1)
+  createdAt  DateTime @default(now())
+
+  khassida  Khassida    @relation(fields: [khassidaId], references: [id], onDelete: Cascade)
+  reciter   Reciter     @relation(fields: [reciterId], references: [id], onDelete: Cascade)
+  audioSync AudioSync[]
+
+  @@unique([khassidaId, reciterId, version])
+  @@index([khassidaId])
+  @@index([reciterId])
+}
+
+model AudioSync {
+  id        String @id @default(uuid())
+  audioId   String
+  verseId   String
+  startTime Float
+  endTime   Float
+  revision  Int    @default(1)
+
+  audio Audio @relation(fields: [audioId], references: [id], onDelete: Cascade)
+  verse Verse @relation(fields: [verseId], references: [id], onDelete: Cascade)
+
+  @@unique([audioId, verseId, revision])
+  @@index([audioId, revision])
+  @@index([verseId])
+}
