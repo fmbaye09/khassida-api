@@ -117,46 +117,60 @@ export class SyncService {
     };
   }
 
-  /** Enregistre ou remplace la synchronisation d'un audio pour une révision. */
+  /** Enregistre ou met à jour la synchronisation (merge partiel — les versets déjà sauvés restent intacts). */
   async saveSync(audioId: string, dto: SaveSyncDto) {
     const audio = await this.assertAudioExists(audioId);
     const revision = dto.revision ?? 1;
+    const syncData = dto.syncData ?? [];
 
-    this.validerSyncData(dto.syncData);
+    if (syncData.length > 0) {
+      this.validerSyncData(syncData);
 
-    const verseIds = dto.syncData.map((s) => s.verseId);
-    const verses = await this.prisma.verse.findMany({
-      where: {
-        id: { in: verseIds },
-        khassidaId: audio.khassidaId,
-      },
-    });
+      const verseIds = syncData.map((s) => s.verseId);
+      const verses = await this.prisma.verse.findMany({
+        where: {
+          id: { in: verseIds },
+          khassidaId: audio.khassidaId,
+        },
+      });
 
-    if (verses.length !== verseIds.length) {
-      throw new BadRequestException(
-        'Un ou plusieurs verseId sont invalides ou n\'appartiennent pas à ce khassida.',
-      );
+      if (verses.length !== verseIds.length) {
+        throw new BadRequestException(
+          'Un ou plusieurs verseId sont invalides ou n\'appartiennent pas à ce khassida.',
+        );
+      }
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.audioSync.deleteMany({ where: { audioId, revision } });
+      for (const item of syncData) {
+        await tx.audioSync.deleteMany({
+          where: { audioId, verseId: item.verseId, revision },
+        });
+        await tx.audioSync.create({
+          data: {
+            audioId,
+            verseId: item.verseId,
+            startTime: item.startTime,
+            endTime: item.endTime,
+            revision,
+          },
+        });
+      }
+    });
 
-      await tx.audioSync.createMany({
-        data: dto.syncData.map((item) => ({
-          audioId,
-          verseId: item.verseId,
-          startTime: item.startTime,
-          endTime: item.endTime,
-          revision,
-        })),
-      });
+    const total = await this.prisma.audioSync.count({
+      where: { audioId, revision },
     });
 
     return {
       audioId,
       revision,
-      message: `${dto.syncData.length} entrée(s) de synchronisation enregistrée(s).`,
-      count: dto.syncData.length,
+      savedNow: syncData.length,
+      total,
+      message:
+        syncData.length === 0
+          ? 'Aucun verset complet à enregistrer (début et fin requis).'
+          : `${syncData.length} verset(s) mis à jour · ${total} au total pour cette révision.`,
     };
   }
 
